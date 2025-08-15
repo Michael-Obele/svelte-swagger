@@ -34,25 +34,23 @@ try {
 		version: 'not-semver', // Invalid: not semantic version
 		routePath: 'no-slash' // Invalid: doesn't start with /
 	};
-	
+
 	ConfigManager.mergeConfigs(invalidConfig);
 } catch (error) {
 	console.log('\nValidation errors:');
-	console.log(error.message);
+	console.log((error as Error).message);
 }
 
 // Example 5: Package.json with swagger section
 // This would be in your package.json:
-/*
-{
-  "name": "my-api-project",
-  "version": "1.2.0",
-  "description": "My awesome API",
-  "swagger": {
-    "title": "Custom API Documentation",
-    "routePath": "/api-docs",
-    "enableDevMode": true,
-    "includePatterns": ["**/routes/**/*.ts"]
-  }
-}
-*/
+// {
+//   "name": "my-api-project",
+//   "version": "1.2.0",
+//   "description": "My awesome API",
+//   "swagger": {
+//     "title": "Custom API Documentation",
+//     "routePath": "/api-docs",
+//     "enableDevMode": true,
+//     "includePatterns": ["**/routes/**/*.ts"]
+//   }
+// }
