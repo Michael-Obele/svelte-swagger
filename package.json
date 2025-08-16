@@ -43,7 +43,9 @@
 		"svelte": "^5.0.0"
 	},
 	"dependencies": {
+		"@types/chokidar": "^2.1.7",
 		"@types/node": "^24.2.1",
+		"chokidar": "^4.0.3",
 		"typescript": "^5.0.0"
 	},
 	"devDependencies": {

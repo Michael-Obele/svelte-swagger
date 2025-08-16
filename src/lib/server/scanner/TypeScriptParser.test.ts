@@ -433,4 +433,268 @@ describe('TypeScriptParser', () => {
 			expect(getExport?.jsDoc?.summary).toBe('Get user by ID');
 		});
 	});
+
+	describe('convertTypeToSchema', () => {
+		it('should handle undefined type', () => {
+			const schema = parser.convertTypeToSchema(undefined);
+			expect(schema).toEqual({ type: 'object', description: 'Unknown type' });
+		});
+
+		it('should convert primitive TypeScript keyword types', () => {
+			const stringType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword);
+			const numberType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+			const booleanType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.BooleanKeyword);
+			const nullType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.NullKeyword);
+			const undefinedType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.UndefinedKeyword);
+
+			expect(parser.convertTypeToSchema(stringType)).toEqual({ type: 'string' });
+			expect(parser.convertTypeToSchema(numberType)).toEqual({ type: 'number' });
+			expect(parser.convertTypeToSchema(booleanType)).toEqual({ type: 'boolean' });
+			expect(parser.convertTypeToSchema(nullType)).toEqual({ type: 'null' });
+			expect(parser.convertTypeToSchema(undefinedType)).toEqual({ type: 'null' });
+		});
+
+		it('should convert array types', () => {
+			const stringType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword);
+			const arrayType = ts.factory.createArrayTypeNode(stringType);
+
+			const schema = parser.convertTypeToSchema(arrayType);
+
+			expect(schema).toEqual({
+				type: 'array',
+				items: { type: 'string' }
+			});
+		});
+
+		it('should convert nested array types', () => {
+			const numberType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+			const innerArrayType = ts.factory.createArrayTypeNode(numberType);
+			const outerArrayType = ts.factory.createArrayTypeNode(innerArrayType);
+
+			const schema = parser.convertTypeToSchema(outerArrayType);
+
+			expect(schema).toEqual({
+				type: 'array',
+				items: {
+					type: 'array',
+					items: { type: 'number' }
+				}
+			});
+		});
+
+		it('should convert union types', () => {
+			const stringType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword);
+			const numberType = ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword);
+			const unionType = ts.factory.createUnionTypeNode([stringType, numberType]);
+
+			const schema = parser.convertTypeToSchema(unionType);
+
+			expect(schema).toEqual({
+				oneOf: [{ type: 'string' }, { type: 'number' }]
+			});
+		});
+
+		it('should simplify union of same primitive types', () => {
+			const stringType1 = ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword);
+			const stringType2 = ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword);
+			const unionType = ts.factory.createUnionTypeNode([stringType1, stringType2]);
+
+			const schema = parser.convertTypeToSchema(unionType);
+
+			expect(schema).toEqual({ type: 'string' });
+		});
+
+		it('should convert type literals with properties', () => {
+			const nameProperty = ts.factory.createPropertySignature(
+				undefined,
+				'name',
+				undefined,
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			);
+			const ageProperty = ts.factory.createPropertySignature(
+				undefined,
+				'age',
+				undefined,
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword)
+			);
+			const typeLiteral = ts.factory.createTypeLiteralNode([nameProperty, ageProperty]);
+
+			const schema = parser.convertTypeToSchema(typeLiteral);
+
+			expect(schema).toEqual({
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					age: { type: 'number' }
+				},
+				required: ['name', 'age']
+			});
+		});
+
+		it('should handle optional properties in type literals', () => {
+			const nameProperty = ts.factory.createPropertySignature(
+				undefined,
+				'name',
+				undefined,
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			);
+			const descriptionProperty = ts.factory.createPropertySignature(
+				undefined,
+				'description',
+				ts.factory.createToken(ts.SyntaxKind.QuestionToken),
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			);
+			const typeLiteral = ts.factory.createTypeLiteralNode([nameProperty, descriptionProperty]);
+
+			const schema = parser.convertTypeToSchema(typeLiteral);
+
+			expect(schema).toEqual({
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					description: { type: 'string' }
+				},
+				required: ['name']
+			});
+		});
+
+		it('should convert built-in type references', () => {
+			// Array<string>
+			const arrayRef = ts.factory.createTypeReferenceNode('Array', [
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			]);
+
+			const arraySchema = parser.convertTypeToSchema(arrayRef);
+			expect(arraySchema).toEqual({
+				type: 'array',
+				items: { type: 'string' }
+			});
+
+			// Date
+			const dateRef = ts.factory.createTypeReferenceNode('Date');
+			const dateSchema = parser.convertTypeToSchema(dateRef);
+			expect(dateSchema).toEqual({ type: 'string', format: 'date-time' });
+
+			// Record<string, number>
+			const recordRef = ts.factory.createTypeReferenceNode('Record', [
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword),
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.NumberKeyword)
+			]);
+
+			const recordSchema = parser.convertTypeToSchema(recordRef);
+			expect(recordSchema).toEqual({
+				type: 'object',
+				additionalProperties: { type: 'number' }
+			});
+		});
+
+		it('should handle Promise types by unwrapping', () => {
+			const promiseRef = ts.factory.createTypeReferenceNode('Promise', [
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			]);
+
+			const schema = parser.convertTypeToSchema(promiseRef);
+			expect(schema).toEqual({ type: 'string' });
+		});
+
+		it('should convert literal types to enums', () => {
+			// String literal
+			const stringLiteral = ts.factory.createLiteralTypeNode(
+				ts.factory.createStringLiteral('hello')
+			);
+			const stringSchema = parser.convertTypeToSchema(stringLiteral);
+			expect(stringSchema).toEqual({ type: 'string', enum: ['hello'] });
+
+			// Number literal
+			const numberLiteral = ts.factory.createLiteralTypeNode(ts.factory.createNumericLiteral('42'));
+			const numberSchema = parser.convertTypeToSchema(numberLiteral);
+			expect(numberSchema).toEqual({ type: 'number', enum: [42] });
+
+			// Boolean literal
+			const trueLiteral = ts.factory.createLiteralTypeNode(ts.factory.createTrue());
+			const booleanSchema = parser.convertTypeToSchema(trueLiteral);
+			expect(booleanSchema).toEqual({ type: 'boolean', enum: [true] });
+		});
+
+		it('should handle unknown type references as $ref', () => {
+			const customRef = ts.factory.createTypeReferenceNode('CustomInterface');
+
+			const schema = parser.convertTypeToSchema(customRef);
+			expect(schema).toEqual({ $ref: '#/components/schemas/CustomInterface' });
+		});
+
+		it('should handle unknown TypeScript syntax kinds', () => {
+			// Create a type node with an unknown kind (using any to bypass type checking)
+			const unknownType = {
+				kind: 999999, // Non-existent kind
+				getText: () => 'UnknownType'
+			} as any;
+
+			const schema = parser.convertTypeToSchema(unknownType);
+			expect(schema).toEqual({
+				type: 'object',
+				description: 'Unknown type: 999999'
+			});
+		});
+
+		it('should handle complex nested structures', () => {
+			// Create: { users: Array<{ id: string; name: string; active?: boolean }> }
+			const userIdProperty = ts.factory.createPropertySignature(
+				undefined,
+				'id',
+				undefined,
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			);
+			const userNameProperty = ts.factory.createPropertySignature(
+				undefined,
+				'name',
+				undefined,
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.StringKeyword)
+			);
+			const userActiveProperty = ts.factory.createPropertySignature(
+				undefined,
+				'active',
+				ts.factory.createToken(ts.SyntaxKind.QuestionToken),
+				ts.factory.createKeywordTypeNode(ts.SyntaxKind.BooleanKeyword)
+			);
+
+			const userTypeLiteral = ts.factory.createTypeLiteralNode([
+				userIdProperty,
+				userNameProperty,
+				userActiveProperty
+			]);
+
+			const usersArrayType = ts.factory.createArrayTypeNode(userTypeLiteral);
+
+			const usersProperty = ts.factory.createPropertySignature(
+				undefined,
+				'users',
+				undefined,
+				usersArrayType
+			);
+
+			const rootTypeLiteral = ts.factory.createTypeLiteralNode([usersProperty]);
+
+			const schema = parser.convertTypeToSchema(rootTypeLiteral);
+
+			expect(schema).toEqual({
+				type: 'object',
+				properties: {
+					users: {
+						type: 'array',
+						items: {
+							type: 'object',
+							properties: {
+								id: { type: 'string' },
+								name: { type: 'string' },
+								active: { type: 'boolean' }
+							},
+							required: ['id', 'name']
+						}
+					}
+				},
+				required: ['users']
+			});
+		});
+	});
 });

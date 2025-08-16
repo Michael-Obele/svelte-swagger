@@ -146,6 +146,7 @@ export interface RouteScanner {
 	scanRoutes(rootDir: string): Promise<RouteInfo[]>;
 	watchForChanges(callback: (routes: RouteInfo[]) => void): void;
 	parseServerFile(filePath: string): Promise<RouteInfo>;
+	destroy(): void;
 }
 
 export interface OpenAPIGenerator {
